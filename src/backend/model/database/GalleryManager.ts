@@ -140,7 +140,13 @@ export class GalleryManager {
       }
       return await getDir(dir.id);
     }
-    const indexed = await ObjectManagers.getInstance().IndexingManager.indexDirectory(relativeDirectoryName);
+    // Wait for save so the response carries everything saveToDB derives —
+    // notably the synthesised GPS that F3 writes after the photos are
+    // persisted. Without `true` the dirClone returned here predates the save,
+    // and the map widget appears empty on the first visit of a never-indexed
+    // folder. IndexingManager.indexDirectory now mirrors the freshly-saved
+    // positionData back into dirClone before returning.
+    const indexed = await ObjectManagers.getInstance().IndexingManager.indexDirectory(relativeDirectoryName, true);
     if (indexed && !withMetaFiles) {
       indexed.metaFile = [];
     }

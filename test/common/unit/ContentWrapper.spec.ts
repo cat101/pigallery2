@@ -88,7 +88,7 @@ describe('ContentWrapper', () => {
     const roundtripped = ContentWrapperUtils.unpack(
       ContentWrapperUtils.pack(Utils.clone(cw))
     );
-    const m = roundtripped.searchResult.media[0] as any;
+    const m = roundtripped.searchResult!.media[0] as any;
     expect(m.metadata.positionData.country).to.equal('Argentina');
     expect(m.metadata.positionData.state).to.equal('Cordoba');
     expect(m.metadata.positionData.city).to.equal('Córdoba');

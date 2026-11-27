@@ -631,8 +631,12 @@ export class MetadataLoader {
   }
 
   private static applyReverseGeocode(metadata: PhotoMetadata, fullPath?: string) {
-    const lat = metadata.positionData.GPSData.latitude;
-    const lon = metadata.positionData.GPSData.longitude;
+    const positionData = metadata.positionData ??= {};
+    const lat = positionData.GPSData?.latitude;
+    const lon = positionData.GPSData?.longitude;
+    if (lat == null || lon == null) {
+      return;
+    }
     // Round to ~1 km cell — neighbouring photos share the same cache entry.
     const cacheKey = `${lat.toFixed(2)},${lon.toFixed(2)}`;
     let hit = MetadataLoader.reverseGeocodeCache.get(cacheKey);
@@ -642,14 +646,14 @@ export class MetadataLoader {
       MetadataLoader.reverseGeocodeCache.set(cacheKey, hit);
     }
     if (!hit) return;
-    if (!metadata.positionData.country && hit.country) {
-      metadata.positionData.country = hit.country;
+    if (!positionData.country && hit.country) {
+      positionData.country = hit.country;
     }
-    if (!metadata.positionData.state && hit.state) {
-      metadata.positionData.state = hit.state;
+    if (!positionData.state && hit.state) {
+      positionData.state = hit.state;
     }
-    if (!metadata.positionData.city && hit.city) {
-      metadata.positionData.city = hit.city;
+    if (!positionData.city && hit.city) {
+      positionData.city = hit.city;
     }
   }
 
@@ -666,10 +670,11 @@ export class MetadataLoader {
   // the longest path, and fill empty country/state/city per the depth-aware
   // mapping documented inline below. Also applies the manual-GPS override
   // map (places_overrides.json) when one is loaded.
-  private static applyDigikamPlacesTag(metadata: PhotoMetadata, exif: any, fullPath?: string) {
-    if (metadata.positionData.country
-      && metadata.positionData.state
-      && metadata.positionData.city) {
+  private static applyDigikamPlacesTag(metadata: PhotoMetadata, exif: ExifData, fullPath?: string) {
+    const positionData = metadata.positionData ??= {};
+    if (positionData.country
+      && positionData.state
+      && positionData.city) {
       return;
     }
     const paths: string[][] = [];
@@ -711,12 +716,12 @@ export class MetadataLoader {
     const placesPath = 'Places/' + longest.join('/');
     const override = PlacesOverrides.get().lookup(placesPath);
     if (override) {
-      metadata.positionData.GPSData = metadata.positionData.GPSData || {};
-      const hadLat = metadata.positionData.GPSData.latitude != null;
-      const hadLon = metadata.positionData.GPSData.longitude != null;
+      positionData.GPSData = positionData.GPSData || {};
+      const hadLat = positionData.GPSData.latitude != null;
+      const hadLon = positionData.GPSData.longitude != null;
       if (!hadLat && !hadLon) {
-        metadata.positionData.GPSData.latitude = parseFloat(override.lat.toFixed(6));
-        metadata.positionData.GPSData.longitude = parseFloat(override.lon.toFixed(6));
+        positionData.GPSData.latitude = parseFloat(override.lat.toFixed(6));
+        positionData.GPSData.longitude = parseFloat(override.lon.toFixed(6));
         Logger.debug('[PlacesOverrides]',
           `${fullPath ?? '<unknown>'} — pinned to (${override.lat}, ${override.lon}) via ${placesPath}`);
       } else {
@@ -755,14 +760,14 @@ export class MetadataLoader {
       state = longest[1];
       city = longest[2];
     }
-    if (!metadata.positionData.country) {
-      metadata.positionData.country = country;
+    if (!positionData.country) {
+      positionData.country = country;
     }
-    if (!metadata.positionData.state && state) {
-      metadata.positionData.state = state;
+    if (!positionData.state && state) {
+      positionData.state = state;
     }
-    if (!metadata.positionData.city && city) {
-      metadata.positionData.city = city;
+    if (!positionData.city && city) {
+      positionData.city = city;
     }
   }
 

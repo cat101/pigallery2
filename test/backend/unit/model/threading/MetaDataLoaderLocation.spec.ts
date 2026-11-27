@@ -498,7 +498,7 @@ describe('MetadataLoader.mapToponyms — location search features', () => {
         iptc: {Country: 'Japan', State: 'Tokyo', City: 'Shinjuku'},
       });
       expect(reverseCalls.length).to.equal(0);
-      expect(md.positionData.country).to.equal('Japan');
+      expect(md.positionData!.country).to.equal('Japan');
     });
 
     it('fills empty fields when GPS is present but text is missing', () => {
@@ -517,9 +517,9 @@ describe('MetadataLoader.mapToponyms — location search features', () => {
       fakeResult = {country: 'NopeCountry', state: 'NopeState', city: 'NopeCity'};
       const md = mdWithGPS(35.7, 139.8);
       (MetadataLoader as any).mapToponyms(md, {photoshop: {Country: 'Japan'}});
-      expect(md.positionData.country).to.equal('Japan');
-      expect(md.positionData.state).to.equal('NopeState');
-      expect(md.positionData.city).to.equal('NopeCity');
+      expect(md.positionData!.country).to.equal('Japan');
+      expect(md.positionData!.state).to.equal('NopeState');
+      expect(md.positionData!.city).to.equal('NopeCity');
     });
 
     it('does nothing when disabled', () => {
@@ -528,7 +528,7 @@ describe('MetadataLoader.mapToponyms — location search features', () => {
       const md = mdWithGPS(35.7, 139.8);
       (MetadataLoader as any).mapToponyms(md, {});
       expect(reverseCalls.length).to.equal(0);
-      expect(md.positionData.country).to.equal(undefined);
+      expect(md.positionData!.country).to.equal(undefined);
     });
 
     it('caches by lat/lon rounded to ~1 km cell', () => {

@@ -244,6 +244,7 @@ const isAlbumRole = (v: UserRoles): boolean => v >= UserRoles.User;
 @SubConfigClass({tags: {client: true}, softReadonly: true})
 export class ClientDigikamTagAlbumsConfig {
   @ConfigProperty({
+    type: 'boolean',
     tags: {
       name: $localize`Use digiKam tag tree as albums`,
       priority: ConfigPriority.advanced,
@@ -316,6 +317,7 @@ export class ClientAlbumConfig {
   writeAccessMinRole: UserRoles = UserRoles.Admin;
 
   @ConfigProperty({
+    type: ClientDigikamTagAlbumsConfig,
     tags: {
       name: $localize`digiKam tag-tree albums`,
       priority: ConfigPriority.advanced,

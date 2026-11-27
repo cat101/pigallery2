@@ -18,10 +18,10 @@ import {Logger} from '../../../Logger';
 // longer exists. Self-healing — purely derived from the index.
 export class DigikamTagAlbumsJob extends Job {
   public readonly Name = DefaultsJobs[DefaultsJobs['Digikam Tag Albums']];
-  public readonly ConfigTemplate: DynamicConfig[] = null;
-  protected readonly IsInstant = true;
+  public readonly ConfigTemplate: DynamicConfig[] = [];
+  protected override readonly IsInstant = true;
 
-  get LOG_TAG(): string {
+  override get LOG_TAG(): string {
     return '[DigikamTagAlbumsJob]';
   }
 

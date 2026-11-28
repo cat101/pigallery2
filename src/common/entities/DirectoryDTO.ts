@@ -28,11 +28,6 @@ export interface DirectoryBaseDTO<S extends FileDTO = MediaDTO>
   lastModified: number;
   lastScanned?: number | null;
   isPartial?: boolean;
-  // True when the backend returned this directory before its save-to-DB
-  // pipeline finished (e.g. synthesis of GPS from text location still
-  // running). The frontend polls until the flag clears, then re-renders so
-  // map pins appear without a manual refresh.
-  syncing?: boolean;
   parent: DirectoryBaseDTO<S>;
   directories?: DirectoryBaseDTO<S>[];
   media?: S[];
@@ -48,7 +43,6 @@ export interface ParentDirectoryDTO<S extends FileDTO = MediaDTO>
   lastModified: number;
   lastScanned?: number | null;
   isPartial?: boolean;
-  syncing?: boolean;
   parent: ParentDirectoryDTO<S>;
   directories: SubDirectoryDTO<S>[];
   media: S[];

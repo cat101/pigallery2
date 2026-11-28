@@ -83,92 +83,12 @@ export class IndexingManager {
   }
 
   /**
-   * Indexes a dir.
-   *
-   *  - Default: returns early with the scanned version; save happens in the
-   *    background.
-   *  - `waitForSave = true`: blocks until saveToDB resolves (lazy reindex path).
-   *  - `saveDeadlineMs` (only meaningful when `waitForSave` is false):
-   *    races the *entire* scan+save chain against this deadline. If the chain
-   *    finishes inside the window we mirror its `positionData` mutations into
-   *    the response so synthesised GPS (from the post-save GPS-from-text pass)
-   *    is visible on the very first request. If the deadline expires first,
-   *    the scan/save keep running in the background and we return a
-   *    `syncing = true` stub so the frontend can poll until the work
-   *    completes and the DB has the content.
+   * Indexes a dir, but returns early with the scanned version,
+   * does not wait for the DB to be saved
    */
   public async indexDirectory(
     relativeDirectoryName: string,
-    waitForSave = false,
-    saveDeadlineMs?: number
-  ): Promise<ParentDirectoryDTO> {
-    if (saveDeadlineMs != null && saveDeadlineMs > 0 && !waitForSave) {
-      return this.indexDirectoryWithDeadline(relativeDirectoryName, saveDeadlineMs);
-    }
-    return this.indexDirectoryCore(relativeDirectoryName, waitForSave);
-  }
-
-  // Tracks dir paths that are scanning/saving in the background after a
-  // previous request hit the deadline and returned a syncing stub. While a
-  // dir is in this set, subsequent polls short-circuit to another stub
-  // instead of starting a parallel scan.
-  private inflightBgIndex = new Set<string>();
-
-  // Sentinel used by the deadline race to distinguish "scan finished" from
-  // "deadline expired" without a discriminated-union wrapper.
-  private static readonly INDEX_TIMEOUT = Symbol('index-timeout');
-
-  private async indexDirectoryWithDeadline(
-    relativeDirectoryName: string,
-    deadlineMs: number
-  ): Promise<ParentDirectoryDTO> {
-    // Already running from a previous timed-out request? Return another stub
-    // immediately so the user keeps polling against the existing scan rather
-    // than kicking off a duplicate one.
-    if (this.inflightBgIndex.has(relativeDirectoryName)) {
-      return this.makeSyncingStub(relativeDirectoryName);
-    }
-    this.inflightBgIndex.add(relativeDirectoryName);
-    const work = this.indexDirectoryCore(relativeDirectoryName, true)
-      .finally(() => this.inflightBgIndex.delete(relativeDirectoryName));
-    const timeout = new Promise<typeof IndexingManager.INDEX_TIMEOUT>(r =>
-      setTimeout(() => r(IndexingManager.INDEX_TIMEOUT), deadlineMs));
-    const result = await Promise.race([work, timeout]);
-    if (result !== IndexingManager.INDEX_TIMEOUT) {
-      return result as ParentDirectoryDTO;
-    }
-    // Timed out. Make sure the still-running work's rejection (if any) can't
-    // surface as an unhandled rejection after the response is sent.
-    work.catch(console.error);
-    return this.makeSyncingStub(relativeDirectoryName);
-  }
-
-  private makeSyncingStub(relativeDirectoryName: string): ParentDirectoryDTO {
-    const trimmed = relativeDirectoryName.replace(/[\\/]+$/, '');
-    const lastSep = Math.max(
-      trimmed.lastIndexOf('/'),
-      trimmed.lastIndexOf('\\')
-    );
-    const name = lastSep < 0 ? trimmed : trimmed.substring(lastSep + 1);
-    const dirPath = lastSep < 0 ? './' : trimmed.substring(0, lastSep) + '/';
-    return {
-      id: 0,
-      name,
-      path: dirPath,
-      lastModified: Date.now(),
-      isPartial: true,
-      syncing: true,
-      parent: null,
-      directories: [],
-      media: [],
-      metaFile: [],
-      cache: {mediaCount: 0},
-    } as unknown as ParentDirectoryDTO;
-  }
-
-  private async indexDirectoryCore(
-    relativeDirectoryName: string,
-    waitForSave: boolean
+    waitForSave = false
   ): Promise<ParentDirectoryDTO> {
     try {
       // Check if root is still a valid (non-empty) folder
@@ -193,26 +113,9 @@ export class IndexingManager {
 
       DirectoryDTOUtils.addReferences(dirClone);
 
-      // Local helper that copies any positionData mutations (e.g. GPS
-      // synthesised from country/state/city during saveToDB) from
-      // scannedDirectory.media back into dirClone.media by name. saveToDB
-      // mutates scannedDirectory in place, but dirClone is a deep clone
-      // captured before the save, so the response would otherwise miss the
-      // just-derived coords on the first call.
-      const mirrorSavedPositionData = () => {
-        const src = new Map(scannedDirectory.media.map(m => [m.name, m]));
-        for (const m of dirClone.media) {
-          const fresh = src.get(m.name);
-          if (fresh && (fresh as PhotoEntity).metadata) {
-            (m as PhotoEntity).metadata.positionData =
-              (fresh as PhotoEntity).metadata.positionData;
-          }
-        }
-      };
-
       if (waitForSave === true) {
+        // save directory to DB and wait until saving finishes
         await this.queueForSave(scannedDirectory);
-        mirrorSavedPositionData();
         return dirClone;
       }
 
@@ -251,7 +154,6 @@ export class IndexingManager {
     // columns. The pieces below are in-process caches that survive a DB
     // wipe and would otherwise hand stale answers back to the next pass.
     MetadataLoader.clearCaches();
-    this.inflightBgIndex.clear();
     ObjectManagers.getInstance().LocationManager?.clearCache();
   }
 
@@ -278,10 +180,7 @@ export class IndexingManager {
       // The centroid index is rebuilt over the whole library each time, so a
       // new dir's missing-GPS photos benefit from sibling-dir GPS samples
       // without waiting for the full Indexing job to complete. Pass the
-      // in-memory media array so synthesized coords also land on the response
-      // object that indexDirectory returns on the same request — otherwise
-      // the first browse of a folder gets text-only rows and the map widget
-      // stays empty until the next refresh.
+      // in-memory media array so it matches the rows onDataChange is told about.
       try {
         await this.synthesizeGPS(currentDirId, scannedDirectory.media);
       } catch (e) {
@@ -691,10 +590,9 @@ export class IndexingManager {
   //
   // `patchMedia` is an in-memory media list (the same one being persisted) —
   // when provided, each synthesised row is mirrored back into the matching
-  // media object's `metadata.positionData.GPSData`. Needed because the
-  // response object returned by `indexDirectory` is a clone captured *before*
-  // saveToDB runs: without this mirror, the first browse of a folder gets a
-  // text-only response and the map widget stays empty until the next refresh.
+  // media object's `metadata.positionData.GPSData`. A first-browse response
+  // is cloned before the save, so it never carries these; the next browse
+  // reads them from the DB.
   public async synthesizeGPS(
     parentDirId?: number,
     patchMedia?: MediaDTO[]

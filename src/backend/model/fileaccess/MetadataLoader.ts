@@ -507,14 +507,6 @@ export class MetadataLoader {
       return [ts, offset];
     }
 
-    //Pads hours and minutes with leading zeroes if needed
-    function normalizeOffset(o: string | undefined): string | undefined {
-      // Undefined when neither the timestamp nor any helper tag carried an
-      // offset (common in video XMP sidecars). Returning undefined lets the
-      // outer mapMetadata pipeline keep running for downstream mappers (GPS,
-      // toponyms, etc.) instead of throwing on `undefined.replace`.
-      return o == null ? o : o.replace(/^([+-]?)(\d):/, "$10$2:");
-    }
 
 
   }

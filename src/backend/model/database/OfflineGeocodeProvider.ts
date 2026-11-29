@@ -29,6 +29,10 @@ export interface GeocodeProvider {
 // GeoNames cities database. Build the DB out-of-band via build-cities-db.js
 // (see Dockerfile). If the DB is absent the provider stays inert — callers
 // should check `ready()` before relying on a result.
+// How much further than the nearest town (in degrees of latitude, ~25 km) a bigger
+// place may be and still win the reverse lookup through its population.
+const REVERSE_REACH_DEG = 25 / 111.2;
+
 export class OfflineCitiesGeocodeProvider implements GeocodeProvider {
   private db: any = null;
   private reverseStmt: any = null;
@@ -38,6 +42,7 @@ export class OfflineCitiesGeocodeProvider implements GeocodeProvider {
   private admin1ExistsStmt: any = null;
   private cityByAdmin1CodeStmt: any = null;
   private reverseWideStmt: any = null;
+  private nearestStmt: any = null;
   private initTried = false;
 
   constructor(private readonly dbPath: string) {
@@ -99,6 +104,22 @@ export class OfflineCitiesGeocodeProvider implements GeocodeProvider {
     // The 1000x population gap drowns the small distance differences for the
     // suburb-vs-metro case while leaving Lancaster, Villa Allende, etc.
     // unchanged. Pre-filter to a ±1° lat window for a fast index scan.
+    //
+    // The weighting only applies near the photo: a candidate must be in the
+    // nearest town's country and lie within REVERSE_REACH_DEG of the nearest
+    // town's distance (:maxD2, :cc). Without that, a remote photo goes to
+    // whatever big city is in range: Las Leñas (nearest town Malargüe, 55 km,
+    // population 0 in GeoNames) became Rancagua, Chile, 124 km away across the
+    // Andes; with the reach alone, the Iberá wetlands became Itaqui, Brazil.
+    // Metro-scale contests (Saldán vs Córdoba) sit well inside the reach.
+    this.nearestStmt = this.db.prepare(`
+      SELECT (c.lat - :lat) * (c.lat - :lat)
+        + (c.lon - :lon) * (c.lon - :lon) * :cosLatSq AS d2, c.country_code AS cc
+      FROM cities c
+      WHERE c.lat BETWEEN :latMin AND :latMax
+      ORDER BY d2 ASC
+      LIMIT 1
+    `);
     this.reverseStmt = this.db.prepare(`
       SELECT c.name AS city, c.lat AS lat, c.lon AS lon,
              ctr.name AS country, a.name AS state
@@ -106,6 +127,9 @@ export class OfflineCitiesGeocodeProvider implements GeocodeProvider {
       LEFT JOIN countries ctr ON ctr.code = c.country_code
       LEFT JOIN admin1 a ON a.country_code = c.country_code AND a.admin1_code = c.admin1_code
       WHERE c.lat BETWEEN :latMin AND :latMax
+        AND c.country_code IS :cc
+        AND (c.lat - :lat) * (c.lat - :lat)
+          + (c.lon - :lon) * (c.lon - :lon) * :cosLatSq <= :maxD2
       ORDER BY (
         ((c.lat - :lat) * (c.lat - :lat)
         + (c.lon - :lon) * (c.lon - :lon) * :cosLatSq)
@@ -181,6 +205,9 @@ export class OfflineCitiesGeocodeProvider implements GeocodeProvider {
       FROM cities c
       LEFT JOIN countries ctr ON ctr.code = c.country_code
       LEFT JOIN admin1 a ON a.country_code = c.country_code AND a.admin1_code = c.admin1_code
+      WHERE c.country_code IS :cc
+        AND (c.lat - :lat) * (c.lat - :lat)
+        + (c.lon - :lon) * (c.lon - :lon) * :cosLatSq <= :maxD2
       ORDER BY (
         ((c.lat - :lat) * (c.lat - :lat)
         + (c.lon - :lon) * (c.lon - :lon) * :cosLatSq)
@@ -205,16 +232,24 @@ export class OfflineCitiesGeocodeProvider implements GeocodeProvider {
     this.lazyInit();
     if (!this.db) return undefined;
     const cosLat = Math.cos(lat * Math.PI / 180);
+    const cosLatSq = cosLat * cosLat;
+    // the nearest town's country and the squared reach around it, inside
+    // [latMin, latMax]; null when the window holds no town
+    const reach = (latMin: number, latMax: number): { cc: string, maxD2: number } | null => {
+      const n = this.nearestStmt.get({lat, lon, cosLatSq, latMin, latMax});
+      return n ? {cc: n.cc, maxD2: (Math.sqrt(n.d2) + REVERSE_REACH_DEG) ** 2} : null;
+    };
     try {
-      const row = this.reverseStmt.get({
-        lat, lon,
+      const near = reach(lat - 1, lat + 1);
+      const row = near && this.reverseStmt.get({
+        lat, lon, cosLatSq, ...near,
         latMin: lat - 1, latMax: lat + 1,
-        cosLatSq: cosLat * cosLat,
       });
       if (!row) {
         Logger.warn('[ReverseGeocode]',
           `${fullPath ?? '<unknown>'} — (${lat},${lon}) outside dense lat window; full-table scan`);
-        const wide = this.reverseWideStmt.get({lat, lon, cosLatSq: cosLat * cosLat});
+        const wideNear = reach(-91, 91);
+        const wide = wideNear && this.reverseWideStmt.get({lat, lon, cosLatSq, ...wideNear});
         return wide ? this.toResult(wide) : undefined;
       }
       return this.toResult(row);

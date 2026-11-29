@@ -123,5 +123,20 @@ describeIfDb('OfflineCitiesGeocodeProvider', () => {
         // Either Asakusa (nearest) or Sumida — both correct, not Tokyo.
         expect(['Asakusa', 'Sumida', 'Taito', 'Kuramae']).to.include(r?.city);
       });
+
+      it('does not let a far big city win across a border (Las Leñas is not Rancagua, Chile)', () => {
+        // Las Leñas ski resort, Mendoza. The nearest town (Malargüe, 55 km) has
+        // population 0 in GeoNames; Rancagua (212k) is 124 km away across the Andes.
+        const r = p.reverse(-35.1383, -70.0846);
+        expect(r?.country).to.equal('Argentina');
+        expect(r?.city).to.equal('Malargüe');
+      });
+
+      it('keeps the nearest town\'s country (Iberá wetlands are not Itaqui, Brazil)', () => {
+        // Colonia Carlos Pellegrini, Corrientes: no town in cities1000 for ~85 km,
+        // Alvear (AR, 8k) and Itaqui (BR, 36k) are about equally far.
+        const r = p.reverse(-28.54, -57.18);
+        expect(r?.country).to.equal('Argentina');
+      });
     });
   });

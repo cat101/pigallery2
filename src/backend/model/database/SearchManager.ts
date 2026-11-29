@@ -1113,6 +1113,40 @@ export class SearchManager {
           getLikeExpr('media.metadata.positionData.city', 'text'),
           textParam
         );
+        // Default-place search-time expansion: when DigikamPlacesTagEnabled
+        // is on and the search term equals any segment — or any consecutive
+        // run of segments — of the configured DefaultPlace, also return
+        // photos that have no location info at all (no country/state/city,
+        // no GPS). The default itself is never written into the DB — this
+        // is search-time expansion only. Only applied to positive matches;
+        // negation keeps the existing strict semantics (a `-position:(X)`
+        // query won't filter out unlocated rows).
+        //
+        // Equality on segment(s) — not substring — so `position:(a)` does
+        // NOT expand for a default of `Places/Argentina/Córdoba`, while
+        // `position:(Argentina)`, `position:(Córdoba)`, and
+        // `position:(Argentina/Córdoba)` all do.
+        //
+        // When the DB folds text (Database.sqlite.accentInsensitiveSearch,
+        // see sqlFoldsText()), the comparison folds diacritics on both sides
+        // too — otherwise typing 'Cordoba' wouldn't match a default like
+        // 'Places/Argentina/Córdoba' while it matches the tagged rows.
+        if (!(query as TextSearch).negate
+          && Config.Indexing.PhotoLocation?.DigikamPlacesTagEnabled
+          && Config.Indexing.PhotoLocation?.DefaultPlace) {
+          if (this.defaultPlaceMatchesValue(
+            Config.Indexing.PhotoLocation.DefaultPlace,
+            (query as TextSearch).value,
+            sqlFoldsText())) {
+            q.orWhere(
+              '(media.metadata.positionData.country IS NULL'
+              + ' AND media.metadata.positionData.state IS NULL'
+              + ' AND media.metadata.positionData.city IS NULL'
+              + ' AND media.metadata.positionData.GPSData.latitude IS NULL'
+              + ' AND media.metadata.positionData.GPSData.longitude IS NULL)'
+            );
+          }
+        }
       }
 
       // Matching for array type fields
@@ -1177,6 +1211,35 @@ export class SearchManager {
       }
       return q;
     });
+  }
+
+  // Returns true when `value` equals any non-Places segment of `defaultPlace`,
+  // or any consecutive run of segments joined by '/'. Comparison is case-
+  // insensitive; when `foldDiacritics` is true it also folds diacritics on
+  // both sides. Used by the default-place search-time expansion above.
+  private defaultPlaceMatchesValue(
+    defaultPlace: string,
+    value: string | undefined,
+    foldDiacritics: boolean
+  ): boolean {
+    if (!value) return false;
+    const fold = (s: string) => foldDiacritics
+      ? s.normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+      : s.toLowerCase();
+    const v = fold(value);
+    if (!v) return false;
+    const segs = defaultPlace.split('/')
+      .filter(s => s.length > 0 && s !== 'Places')
+      .map(fold);
+    for (let i = 0; i < segs.length; i++) {
+      let joined = segs[i];
+      if (joined === v) return true;
+      for (let j = i + 1; j < segs.length; j++) {
+        joined += '/' + segs[j];
+        if (joined === v) return true;
+      }
+    }
+    return false;
   }
 
   public hasDirectoryQuery(query: SearchQueryDTO): boolean {

@@ -40,4 +40,10 @@ export class LocationManager implements IObjectManager {
 
     return gps;
   }
+
+  // Called by GalleryResetJob (via IndexingManager.resetDB) so the next
+  // `km-from:` lookup re-resolves text → coords against the live geocoder.
+  clearCache(): void {
+    this.cache = new LRU<GPSMetadata>(100);
+  }
 }

@@ -16,6 +16,7 @@ Write for users, keep it short, link issues and PRs in full: [#1234](https://git
 ## Further changes
 - Extensions can serve something made of a photo or video (e.g. a preview or a converted version) with `RESTApi.<method>.mediaMiddleware`: like the gallery's own media urls, it only answers for a media the user may see (sharing, allowed and denied folders)
 - Extensions can load a script on every page of the app with `ui.addScript`, without editing `Server.customHTMLHead`
+- New "Media type" search (`media-type:photo`, `media-type:video`): find only the photos or only the videos, e.g. `person:John and media-type:video`, also in saved searches and in the allow and block lists of a user
 - An empty folder that allows uploads now says so and offers an Upload button (a folder that only holds its `.uploader.pg2conf` showed nothing before)
 - New [Fail2Ban guide](https://bpatrik.github.io/pigallery2/setup/advanced/fail2ban/) (also in the Portainer & NPM guide) to ban IPs that keep failing to log in [#519](https://github.com/bpatrik/pigallery2/issues/519)
 - New `Server.Log.file` setting: PiGallery2 can also write its log to a file (ISO dates, no colours, rotated at 10 MB), e.g. for Fail2Ban on hosts without journald like Unraid [#519](https://github.com/bpatrik/pigallery2/issues/519)
@@ -24,6 +25,7 @@ Write for users, keep it short, link issues and PRs in full: [#1234](https://git
 - The title of a photo (e.g. set in digiKam or Lightroom) is searchable: a plain search finds it, and `title:` searches titles only [#1162](https://github.com/bpatrik/pigallery2/pull/1162)
 
 ## Bug fixes
+- The face thumbnail of a person is always cut from a photo, so it no longer fails when the best rated face of the person is in a video (a video's XMP sidecar can carry face regions). A face without a region (e.g. added by an extension) no longer fails the folder, search or faces page that shows it; its face thumbnail is the whole photo
 - A search or album that is too large for the database (mostly a "some of" query with many items and a high minimum) now says so and how to make it smaller, instead of "Unknown server error"
 - The login page and the password page of a sharing use the standard autofill field names (`username`, `current-password`), so password managers fill both the user name and the password instead of the user name only [#1429](https://github.com/bpatrik/pigallery2/issues/1429)
 - The info bar of a grid photo no longer leaves a line of the photo visible below it at some zoom levels
